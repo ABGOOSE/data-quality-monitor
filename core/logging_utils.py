@@ -26,6 +26,7 @@ _ROOT_LOGGER_NAME = "core"
 #   asctime  发生时间（精确到毫秒）；levelname 级别；
 #   filename 实际文件名（如 cli.py）；funcName 触发日志的函数名；lineno 行号
 _LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(filename)s:%(funcName)s:%(lineno)d | %(message)s"
+# 例： 2026-11-26 10:30:45,123 | INFO     | cli.py:main:42 | 服务已启动
 
 
 def setup_logging(
