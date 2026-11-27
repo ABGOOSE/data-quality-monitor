@@ -47,6 +47,7 @@ nosetests.xml
 coverage.xml
 test-results.xml
 report.html
+logs/
 *.cover
 *.py.cover
 .hypothesis/

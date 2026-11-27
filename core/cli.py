@@ -154,12 +154,14 @@ def build_parser() -> argparse.ArgumentParser:  # 为 dqm 命令构建 argparse 
         default="INFO",
         help="Logging threshold; messages below this level are filtered out (default: INFO)",
     )
-    # --log-file：给了路径就把日志同时写进文件；不传只输出到控制台，默认不产生文件。
+    # --log-file：可选覆盖默认日志文件路径。
+    # 不传时默认写到 logs/dqm_<时间戳>.log（日志始终落盘，便于事后追溯），
+    # 传了则写到你指定的文件。控制台输出始终保留。
     parser.add_argument(
         "--log-file",
         type=Path,
         default=None,
-        help="Also write logs to this file (default: console only)",
+        help="Override the default log file path (default: logs/dqm_<timestamp>.log)",
     )
     return parser
 
@@ -191,6 +193,16 @@ def _default_report_path(table: str, fmt: str) -> Path:
     # astimezone() 加本地时区，满足 ruff DTZ005；strftime 只取年月日时分秒做文件名
     timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
     return Path.cwd() / f"report_{table}_{timestamp}.{ext}"
+
+
+def _default_log_path() -> Path:
+    """默认日志文件路径：logs/dqm_<时间戳>.log，保证每次运行日志都落盘留存。
+
+    和报告文件一样写当前目录、用时间戳命名（与 _default_report_path 口径一致），
+    避免每次运行互相覆盖，方便事后按时间追溯。
+    """
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
+    return Path.cwd() / "logs" / f"dqm_{timestamp}.log"
 
 
 def render_results(table: str, results: list[dict]) -> str:
@@ -349,8 +361,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)     # 第 2 步：调对象的方法，拿回 args
     args = ...                         # 第 3 步：存起来
     """
-    # 入口处统一配置日志：门槛和文件来自命令行参数，之后全模块的 logger 都按此规则输出。
-    setup_logging(level=args.log_level, log_file=args.log_file)
+    # 入口处统一配置日志：门槛来自命令行参数；文件默认落到 logs/ 目录（日志始终留痕），
+    # 用户传 --log-file 则覆盖默认路径。之后全模块的 logger 都按此规则输出。
+    log_file = args.log_file if args.log_file is not None else _default_log_path()
+    setup_logging(level=args.log_level, log_file=log_file)
     rules = load_rules(args.config)
 
     # 配置 schema 校验：加载后立刻体检，把"配置乱写"的问题挡在最前面。

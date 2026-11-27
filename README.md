@@ -28,7 +28,7 @@ A lightweight data quality monitoring tool. Rules are declared in YAML, checked 
 - **多表批量**：`--table` 支持多表、`--all` 全量、`--tables-file` / `--data-file` 从清单文件读取
 - **预检与容错**：`--dry-run` 只看哪些表有规则、不执行；`--skip-missing` 显式跳过无规则表（告警而非失败）
 - **结果导出**：`--report json|markdown` 把检查结果写成报告文件（JSON 给程序、Markdown 给人）
-- **全链路日志**：标准库 logging，统一格式含时间/级别/文件/函数/行号，支持 `--log-level` 调级别、`--log-file` 落盘
+- **全链路日志**：标准库 logging，统一格式含时间/级别/文件/函数/行号，支持 `--log-level` 调级别；日志默认落盘到 `logs/` 目录（`--log-file` 可覆盖路径）
 - **契约测试**：YAML 里声明的每条规则必须有对应实现且参数匹配，CI 自动拦截「配置写了、代码没写」
 - **测试覆盖率量化**：基于 pytest-cov / coverage.py，同时统计**语句覆盖 + 分支覆盖**，列出未覆盖行；设 90% 质量门槛（不达标命令非 0 退出、CI 变红），并可生成 HTML 覆盖率报告逐行查看
 - **Fail fast**：未知规则名直接抛 `ValueError`，不静默跳过
@@ -67,7 +67,7 @@ dqm --table TableA --db sqlite:///data/demo.db
 dqm --table TableA --data data/TableA.csv --report json --output report.json
 dqm --table TableA --data data/TableA.csv --report markdown --output report.md
 
-# 9. 调整日志级别并同时写入文件
+# 9. 日志默认已落盘到 logs/；也可指定级别并覆盖日志文件路径
 dqm --table TableA --data data/TableA.csv --log-level DEBUG --log-file run.log
 ```
 

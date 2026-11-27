@@ -16,6 +16,12 @@ BAD_CSV = PROJECT_ROOT / "data" / "TableA_bad.csv"
 TABLEB_CSV = PROJECT_ROOT / "data" / "TableB.csv"  # 含一个 zscore 离群点(620)，单独跑退出码 1
 
 
+@pytest.fixture(autouse=True)
+def _isolate_working_dir(tmp_path, monkeypatch):
+    """cli.main 现在默认写日志文件到 logs/，测试统一切到临时目录，避免污染项目根。"""
+    monkeypatch.chdir(tmp_path)
+
+
 def test_main_all_pass_returns_zero(capsys):
     """正常数据：返回 0，终端打印 [PASS]。
 
@@ -112,10 +118,29 @@ def test_main_report_default_output_writes_to_cwd(tmp_path, monkeypatch):
 
 
 def test_main_no_report_writes_nothing(tmp_path):
-    """不传 --report：不生成任何报告文件（旧行为保持，向后兼容）。"""
+    """不传 --report：不生成业务报告/缺失表文件（日志默认落盘是全局行为，另测）。"""
     code = main(["--table", "TableA", "--data", str(GOOD_CSV)])
     assert code == 0
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.glob("report_*")) == []
+    assert list(tmp_path.glob("missing_tables_*")) == []
+
+
+def test_main_default_writes_log_file(tmp_path):
+    """正式化：不传 --log-file 时，日志默认写到 logs/ 目录下的带时间戳文件，且非空。"""
+    code = main(["--table", "TableA", "--data", str(GOOD_CSV)])
+    assert code == 0
+    log_files = list(tmp_path.glob("logs/dqm_*.log"))
+    assert len(log_files) == 1
+    assert log_files[0].stat().st_size > 0  # 有日志内容落盘
+
+
+def test_main_log_file_override(tmp_path):
+    """传 --log-file：写指定文件，不再写默认 logs/ 目录。"""
+    custom = tmp_path / "custom.log"
+    code = main(["--table", "TableA", "--data", str(GOOD_CSV), "--log-file", str(custom)])
+    assert code == 0
+    assert custom.exists()
+    assert list(tmp_path.glob("logs/dqm_*.log")) == []  # 默认路径不再产生
 
 
 def test_main_invalid_report_format_exits_two():
@@ -321,7 +346,7 @@ def test_main_dry_run_missing_returns_one(capsys):
 
 
 def test_main_dry_run_has_no_file_side_effect(tmp_path):
-    """预检即使带了 --report/--output，也不写任何文件（在导出前就返回）。"""
+    """预检即使带了 --report/--output，也不写业务产物（报告/缺失表文件）。"""
     out = tmp_path / "should_not_exist.json"
     code = main(
         [
@@ -338,7 +363,8 @@ def test_main_dry_run_has_no_file_side_effect(tmp_path):
     )
     assert code == 0
     assert not out.exists()
-    assert list(tmp_path.iterdir()) == []
+    assert list(tmp_path.glob("report_*")) == []
+    assert list(tmp_path.glob("missing_tables_*")) == []
 
 
 # ==================== --skip-missing：宽松模式（跳过无规则表） ====================
