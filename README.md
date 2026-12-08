@@ -29,6 +29,7 @@ A lightweight data quality monitoring tool. Rules are declared in YAML, checked 
 - **预检与容错**：`--dry-run` 只看哪些表有规则、不执行；`--skip-missing` 显式跳过无规则表（告警而非失败）
 - **结果导出**：`--report json|markdown` 把检查结果写成报告文件（JSON 给程序、Markdown 给人）
 - **全链路日志**：标准库 logging，统一格式含时间/级别/文件/函数/行号，支持 `--log-level` 调级别；日志默认落盘到 `logs/` 目录（`--log-file` 可覆盖路径）
+- **告警通知**：`--webhook` 在检查有失败时自动把失败摘要推到企业微信群机器人；`--always-notify` 全绿也发（验证链路）；告警是旁路，发送失败只记日志、不改退出码
 - **契约测试**：YAML 里声明的每条规则必须有对应实现且参数匹配，CI 自动拦截「配置写了、代码没写」
 - **测试覆盖率量化**：基于 pytest-cov / coverage.py，同时统计**语句覆盖 + 分支覆盖**，列出未覆盖行；设 90% 质量门槛（不达标命令非 0 退出、CI 变红），并可生成 HTML 覆盖率报告逐行查看
 - **Fail fast**：未知规则名直接抛 `ValueError`，不静默跳过
@@ -69,6 +70,12 @@ dqm --table TableA --data data/TableA.csv --report markdown --output report.md
 
 # 9. 日志默认已落盘到 logs/；也可指定级别并覆盖日志文件路径
 dqm --table TableA --data data/TableA.csv --log-level DEBUG --log-file run.log
+
+# 10. 告警通知：检查有失败时自动推送到企业微信群机器人（把 URL 换成你的机器人地址）
+dqm --table TableA --data data/TableA_bad.csv --webhook "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
+
+# 11. 全绿也发一条，用于验证 webhook 链路是否真的通了
+dqm --table TableA --data data/TableA.csv --webhook "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx" --always-notify
 ```
 
 输出示例：
@@ -97,10 +104,11 @@ data-quality-monitor/
 │   ├── data_loader.py         ← 数据源：CSV 或 SQLAlchemy 数据库，统一返回 DataFrame
 │   ├── validator.py           ← 配置校验：规则名/参数/类型，运行前拦截错误
 │   ├── reporter.py            ← 结果导出：JSON / Markdown，单表与多表
-│   └── logging_utils.py       ← 统一日志配置：控制台/文件 handler、格式、级别
+│   ├── logging_utils.py       ← 统一日志配置：控制台/文件 handler、格式、级别
+│   └── notifier.py            ← 告警通知：失败摘要推企业微信 webhook
 ├── data/                      ← 演示数据（CSV + demo.db）
 ├── scripts/                   ← 演示/建库脚本（含 logging 演示、demo 库构建）
-├── tests/                     ← 9 个测试文件，覆盖全部 core 模块
+├── tests/                     ← 10 个测试文件，覆盖全部 core 模块
 ├── notes/daily/               ← 每日学习日志（个人成长档案）
 ├── pyproject.toml             ← 依赖、ruff/pytest/coverage 配置、dqm 命令入口
 ├── LICENSE
@@ -125,12 +133,12 @@ ruff format .                                   # 代码格式化
 
 | 指标 | 含义 | 当前值 |
 |------|------|--------|
-| 语句覆盖（Stmts） | 可执行语句被测试跑到的比例 | 447 条，全部覆盖 |
-| 分支覆盖（Branch） | if/else 等分支两条路是否都走到 | 144 条，全部覆盖 |
+| 语句覆盖（Stmts） | 可执行语句被测试跑到的比例 | 509 条，全部覆盖 |
+| 分支覆盖（Branch） | if/else 等分支两条路是否都走到 | 166 条，全部覆盖 |
 | 未覆盖（Miss） | 没跑到的语句/分支 | 0 |
 | 质量门槛（fail_under） | 低于该比例命令非 0 退出、CI 变红 | 90% |
 
-当前状态：**132 个测试全部通过，core 包覆盖率 100%**（语句 447、分支 144，零遗漏），高于 90% 门槛。
+当前状态：**148 个测试全部通过，core 包覆盖率 100%**（语句 509、分支 166，零遗漏），高于 90% 门槛。
 
 > 测试报告（`report.html`、`test-results.xml`）和 `.idea/`、`.venv/` 等均已在 `.gitignore` 忽略，不提交到仓库。
 
@@ -147,6 +155,7 @@ ruff format .                                   # 代码格式化
 | 文档 | 内容 |
 |------|------|
 | 日志系统操作手册.md | logging 配置、级别、文件/控制台 handler、全链路日志 |
+| 告警通知操作手册.md | --webhook 企业微信告警的配置、验证与踩坑 |
 | 测试日志与报告操作手册.md | pytest 失败定位、`--tb`、JUnit XML、HTML 报告、caplog |
 | 测试覆盖率操作手册.md | coverage / pytest-cov 用法与覆盖率门槛 |
 | 项目验收操作手册.md | 端到端验收步骤 |
@@ -163,7 +172,7 @@ ruff format .                                   # 代码格式化
 - [x] 全链路日志体系
 - [x] 测试覆盖率量化（语句+分支，90% 门槛，HTML 报告）
 - [ ] 更多规则：`regex`
-- [ ] 告警（Webhook 通知）
+- [x] 告警（Webhook 通知）
 - [ ] 接入 Airflow 定时调度
 
 ## 学习笔记
