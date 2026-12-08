@@ -8,6 +8,8 @@ dependencies = [
     "pyyaml>=6.0",
     # 限制在 2.0.x：达梦 dmSQLAlchemy 方言包（2.0.17）不兼容 SQLAlchemy 2.1+
     "sqlalchemy>=2.0,<2.1",
+    # 告警通知：用 HTTP POST 把失败摘要推到企业微信/钉钉群机器人
+    "requests>=2.31",
 ]
 
 [project.optional-dependencies]

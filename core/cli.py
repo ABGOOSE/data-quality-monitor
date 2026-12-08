@@ -23,6 +23,10 @@ from core.data_loader import (
 from core.logging_utils import (
     setup_logging,  # 统一日志配置：入口调一次，全项目按统一规则输出
 )
+from core.notifier import (
+    format_alert_message,  # 把失败项拼成告警 markdown 文本
+    send_alert,  # 发告警到 webhook（旁路，失败只记日志不改退出码）
+)
 from core.reporter import (
     export_report,  # 单表报告导出（--report 用）
     export_report_multi,  # 多表分组报告导出（一次查多张表时用）
@@ -163,6 +167,19 @@ def build_parser() -> argparse.ArgumentParser:  # 为 dqm 命令构建 argparse 
         default=None,
         help="Override the default log file path (default: logs/dqm_<timestamp>.log)",
     )
+    # --webhook：告警通知地址（企业微信群机器人 URL）。不传则不告警；
+    # 传了之后，检查发现 FAIL 会自动把失败摘要推到群。
+    parser.add_argument(
+        "--webhook",
+        help="WeCom bot webhook URL; when set, failures are pushed as an alert",
+    )
+    # --always-notify：默认只在有失败时才告警；加这个开关后，全部通过也发一条，
+    # 用于验证 webhook 配置是否真的生效（否则全绿时永远看不到告警，无法确认链路通没通）。
+    parser.add_argument(
+        "--always-notify",
+        action="store_true",
+        help="Send an alert even when all checks pass (useful to verify the webhook)",
+    )
     return parser
 
 
@@ -202,6 +219,7 @@ def _default_log_path() -> Path:
     避免每次运行互相覆盖，方便事后按时间追溯。
     """
     timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
+    # Path.cwd() 返回当前进程的工作目录（操作系统级"当前目录"，不是脚本所在目录）
     return Path.cwd() / "logs" / f"dqm_{timestamp}.log"
 
 
@@ -339,6 +357,24 @@ def _run_one_table(
         return [], f"failed to read table '{table}' from database: {exc}"
     results = run_checks(df, rules["tables"][table])
     return results, None
+
+
+def _collect_failures(per_table: list[tuple[str, list[dict]]]) -> list[dict]:
+    """从逐表检查结果里收集所有失败项，每项带上表名，供告警格式化使用。
+
+    是什么：把 main 里「表名 → 结果列表」的两层结构压平成「失败项列表」，
+      每个失败项 = result 字典 + 一个 table 字段。
+    为什么：notifier 只关心「哪些检查没过」，不关心「哪张表全过」；
+      先在这里筛掉 passed=True 的项，告警消息才只含失败、简洁可读。
+    用在哪：main 决定是否发告警时调用；单独抽成函数方便单测。
+    """
+    failures = []
+    for table, results in per_table:
+        for result in results:
+            if not result["passed"]:
+                # {**result} 解包原字典再补 table 键，等价于复制 result 后加字段。
+                failures.append({"table": table, **result})
+    return failures
 
 
 # ============ 固定骨架：总指挥（解析→加载→校验→循环执行→收尾） ============
@@ -495,6 +531,18 @@ def main(argv: list[str] | None = None) -> int:
             output = args.output or _default_report_path("multi", args.report)
             export_report_multi(per_table, args.report, output)
         print(f"Report written to {output}")
+
+    # ---- 告警通知（可选）：有失败时推失败摘要，--always-notify 时全绿也推 ----
+    # 告警是旁路：发送失败只记日志、不改退出码，所以放在最后，不影响检查结果。
+    if args.webhook:
+        failures = _collect_failures(per_table)
+        if failures:
+            send_alert(args.webhook, format_alert_message(failures))
+            logger.info("alert pushed: %d failure(s)", len(failures))
+        elif args.always_notify:
+            # 全绿也发一条，用来验证 webhook 链路是否真的通了
+            send_alert(args.webhook, "## ✅ 数据质量检查全部通过\n> 无异常。")
+            logger.info("alert pushed: all checks passed")
 
     return exit_code
 

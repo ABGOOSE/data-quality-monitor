@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -648,3 +649,84 @@ def test_main_db_connection_failure_returns_two(tmp_path, capsys):
     code = main(["--table", "TableA", "--db", url])
     assert code == 2
     assert "failed to read table" in capsys.readouterr().err
+
+
+# ==================== 告警通知（--webhook） ====================
+
+
+def test_collect_failures():
+    """_collect_failures：筛出 passed=False 的项，并给每项补上 table 字段。"""
+    from core.cli import _collect_failures
+
+    per_table = [
+        (
+            "TableA",
+            [
+                {"rule": "not_null", "passed": False, "column": "id", "null_count": 1},
+                {"rule": "range", "passed": True, "column": "amount"},
+            ],
+        ),
+        (
+            "TableB",
+            [
+                {"rule": "row_count", "passed": False, "column": None, "row_count": 0},
+            ],
+        ),
+    ]
+    failures = _collect_failures(per_table)
+
+    assert len(failures) == 2
+    assert failures[0]["table"] == "TableA"
+    assert failures[0]["rule"] == "not_null"
+    assert failures[1]["table"] == "TableB"
+    assert failures[1]["column"] is None
+
+
+def test_main_webhook_sends_alert_on_failure():
+    """有失败 + --webhook：调用 send_alert 一次，消息里带失败表名。"""
+    with patch("core.cli.send_alert") as mock_send:
+        code = main(["--table", "TableA", "--data", str(BAD_CSV), "--webhook", "http://x"])
+
+    assert code == 1  # 坏数据退出码不受告警影响
+    mock_send.assert_called_once()
+    url, content = mock_send.call_args[0]
+    assert url == "http://x"
+    assert "TableA" in content  # 失败摘要含表名
+
+
+def test_main_webhook_skips_alert_when_all_pass():
+    """全绿 + --webhook（无 --always-notify）：不发告警。"""
+    with patch("core.cli.send_alert") as mock_send:
+        code = main(["--table", "TableA", "--data", str(GOOD_CSV), "--webhook", "http://x"])
+
+    assert code == 0
+    mock_send.assert_not_called()
+
+
+def test_main_always_notify_sends_alert_when_all_pass():
+    """全绿 + --webhook + --always-notify：也发一条，用于验证 webhook 链路。"""
+    with patch("core.cli.send_alert") as mock_send:
+        code = main(
+            [
+                "--table",
+                "TableA",
+                "--data",
+                str(GOOD_CSV),
+                "--webhook",
+                "http://x",
+                "--always-notify",
+            ]
+        )
+
+    assert code == 0
+    mock_send.assert_called_once()
+    _url, content = mock_send.call_args[0]
+    assert "全部通过" in content
+
+
+def test_main_webhook_failure_does_not_change_exit_code():
+    """告警发送失败（send_alert 返回 False）：退出码不变，告警是旁路。"""
+    with patch("core.cli.send_alert", return_value=False):
+        code = main(["--table", "TableA", "--data", str(BAD_CSV), "--webhook", "http://x"])
+
+    assert code == 1  # 坏数据仍返回 1，不因告警失败变成 2 或其他值
