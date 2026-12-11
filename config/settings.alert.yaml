@@ -1,0 +1,12 @@
+# 告警模式：检查有失败时推送到企业微信群机器人。
+# 用法：dqm --table TableA --data x.csv --settings alert
+# 等价于：--settings config/settings.alert.yaml
+#
+# ⚠️ 使用前把 YOUR_KEY 换成你自己机器人的 key；
+#    别把真实 key 提交进 git（webhook URL 相当于"往群里发消息的钥匙"）。
+log_level: INFO
+log_file: null
+report: null
+output: null
+webhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=YOUR_KEY"
+always_notify: false

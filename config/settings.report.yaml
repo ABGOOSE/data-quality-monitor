@@ -1,0 +1,9 @@
+# 报告模式：跑完自动导出 JSON 报告。
+# 用法：dqm --table TableA --data x.csv --settings report
+# 等价于：--settings config/settings.report.yaml
+log_level: INFO
+log_file: null
+report: json           # 自动导出 JSON 报告
+output: null           # null = 自动命名 report_<表>_<时间戳>.json
+webhook: null
+always_notify: false

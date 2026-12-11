@@ -239,6 +239,25 @@ def _default_log_path() -> Path:
     return Path.cwd() / "logs" / f"dqm_{timestamp}.log"
 
 
+def _resolve_settings_path(value: Path | str) -> Path:
+    """把 --settings 的值解析成真实文件路径，支持场景名简写。
+
+    - 是什么：--settings 既支持完整路径，也支持「场景名」简写，
+      如 --settings report 等价于 --settings config/settings.report.yaml。
+    - 为什么：预设模板多了以后，每次敲完整路径太长；场景名简写让切换更顺手，
+      同时完整路径写法原样保留，不牺牲灵活性。
+    - 用在哪：main() 加载 settings 前调用，把用户输入归一成真实路径。
+
+    规则：
+      - 值以 .yaml/.yml 结尾 → 当作路径原样返回；
+      - 否则当作场景名，补全为 config/settings.<场景名>.yaml。
+    """
+    value = Path(value)
+    if value.suffix in (".yaml", ".yml"):
+        return value  # 已带后缀，视为用户给定的完整路径
+    return DEFAULT_SETTINGS.parent / f"settings.{value}.yaml"  # 场景名简写补全
+
+
 def render_results(table: str, results: list[dict]) -> str:
     # 函数② render_results()：把结果列表格式化成「[PASS] order_id :: not_null (...)」
     """Format check results as terminal-friendly text.
@@ -416,7 +435,7 @@ def main(argv: list[str] | None = None) -> int:
     # 合并配置：优先级 = 命令行 > settings.yaml > 内置默认值。
     # 用户没在命令行显式传的运行时参数，从这里取默认值，让命令退回只剩 2 个必填。
     # 用 `is not None` 而不是 `or`，避免空字符串等 falsy 值被误判成「没传」。
-    settings = load_settings(args.settings)
+    settings = load_settings(_resolve_settings_path(args.settings))
     log_level = args.log_level if args.log_level is not None else settings.get("log_level", "INFO")
     report = args.report if args.report is not None else settings.get("report")
     output = args.output if args.output is not None else settings.get("output")

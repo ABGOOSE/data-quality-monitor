@@ -1,0 +1,12 @@
+# 完整模式（生产监控）：报告 + 告警 + 日志全开，定时任务跑这个最合适。
+# 用法：dqm --table TableA --data x.csv --settings full
+# 等价于：--settings config/settings.full.yaml
+#
+# ⚠️ 使用前把 YOUR_KEY 换成你自己机器人的 key；
+#    别把真实 key 提交进 git。
+log_level: INFO
+log_file: null
+report: json           # 留 JSON 报告给程序/看板
+output: null
+webhook: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=YOUR_KEY"
+always_notify: false   # 生产环境只在失败时告警，避免全绿刷屏

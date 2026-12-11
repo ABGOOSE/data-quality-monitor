@@ -1,0 +1,9 @@
+# 调试模式：日志开到 DEBUG，排查问题、确认链路时用。
+# 用法：dqm --table TableA --data x.csv --settings debug
+# 等价于：--settings config/settings.debug.yaml
+log_level: DEBUG        # 输出所有级别的日志，含 debug 明细
+log_file: null
+report: null
+output: null
+webhook: null
+always_notify: false

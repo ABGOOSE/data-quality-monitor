@@ -809,3 +809,55 @@ def test_main_settings_missing_file_uses_defaults(tmp_path):
         ]
     )
     assert code == 0
+
+
+# ==================== --settings 场景名简写 ====================
+
+
+def test_resolve_settings_path_short_name():
+    """场景名简写：report → config/settings.report.yaml。"""
+    from core.cli import _resolve_settings_path
+
+    resolved = _resolve_settings_path("report")
+    assert resolved.name == "settings.report.yaml"
+    assert resolved.parent.name == "config"
+
+
+def test_resolve_settings_path_full_yaml_passthrough():
+    """带 .yaml 后缀的完整路径：原样返回，不补全。"""
+    from pathlib import Path
+
+    from core.cli import _resolve_settings_path
+
+    assert _resolve_settings_path("config/settings.alert.yaml") == Path(
+        "config/settings.alert.yaml"
+    )
+
+
+def test_resolve_settings_path_yml_suffix_passthrough():
+    """.yml 后缀同样视为路径，原样返回。"""
+    from pathlib import Path
+
+    from core.cli import _resolve_settings_path
+
+    assert _resolve_settings_path("my.yml") == Path("my.yml")
+
+
+def test_main_settings_short_name_uses_template(tmp_path):
+    """--settings report 简写：自动用 config/settings.report.yaml，导出 JSON 报告。"""
+    out = tmp_path / "r.json"
+    code = main(
+        [
+            "--table",
+            "TableA",
+            "--data",
+            str(GOOD_CSV),
+            "--settings",
+            "report",
+            "--output",
+            str(out),
+        ]
+    )
+
+    assert code == 0
+    assert out.exists()  # report 模板里的 report: json 生效了
