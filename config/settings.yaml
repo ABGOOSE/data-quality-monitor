@@ -1,0 +1,15 @@
+# dqm 运行时设置：把「配置一次、长期不变」的参数固化到这里，命令就退回只剩 2 个必填。
+# 优先级：命令行 > 本文件 > 内置默认值。
+# 想临时改，命令行照样传对应参数（如 --report json）覆盖本文件的值。
+
+# ---- 日志（对应 --log-level / --log-file）----
+log_level: INFO        # DEBUG / INFO / WARNING / ERROR / CRITICAL
+log_file: null         # null = 自动写 logs/dqm_<时间戳>.log；填路径则覆盖
+
+# ---- 报告导出（对应 --report / --output）----
+report: null           # null / json / markdown；null 表示不导出报告
+output: null           # null = 自动命名；填路径则覆盖
+
+# ---- 告警通知（对应 --webhook / --always-notify）----
+webhook: null          # null = 不告警；填企业微信机器人 URL 则启用
+always_notify: false   # true = 全部通过也发一条（用于验证 webhook 链路）

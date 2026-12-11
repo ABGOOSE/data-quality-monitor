@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError  # 数据库错误的基类，用来�
 from core.checker import run_checks  # 从 core/checker.py 里导入 run_checks 函数，负责执行检查逻辑
 from core.config_loader import (
     load_rules,  # 从 core/config_loader.py 里导入 load_rules 函数，负责加载规则配置
+    load_settings,  # 加载运行时设置（settings.yaml），给命令行参数提供默认值
 )
 from core.data_loader import (
     load_dataframe,  # 从 core/data_loader.py 导入统一数据加载，CSV 或数据库都读成 DataFrame
@@ -41,6 +42,12 @@ from core.validator import (
 # .parents[1] 是"上一级的上一级"——parents[0] 是 core/，parents[1] 就是项目根。
 # 这样无论从哪个目录运行 dqm，都能找到 config/rules.yaml。
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "rules.yaml"  # 配置yaml文件的路径
+
+# 运行时设置文件：和 rules.yaml 同目录，但职责不同——
+# rules.yaml 管「查什么」（数据质量规则），settings.yaml 管「怎么跑」（日志/报告/告警的默认值）。
+DEFAULT_SETTINGS = (
+    Path(__file__).resolve().parents[1] / "config" / "settings.yaml"
+)  # 运行时设置文件路径
 
 # 结果字典里的"元信息"键：它们描述这条结果本身（什么规则、过没过、哪一列），
 # 不是检查出来的指标（如 null_count）。格式化输出时跳过，只展示真正的指标。
@@ -123,6 +130,14 @@ def build_parser() -> argparse.ArgumentParser:  # 为 dqm 命令构建 argparse 
         # default：用户不传 --config 时就用项目自带的 rules.yaml
         help=f"Path to rules.yaml (default: {DEFAULT_CONFIG})",
     )
+    # --settings：运行时设置文件，存放日志/报告/告警的默认值。
+    # 命令行没显式传这些参数时，从这里取默认值（优先级：命令行 > settings > 内置默认）。
+    parser.add_argument(
+        "--settings",
+        type=Path,
+        default=DEFAULT_SETTINGS,
+        help=f"Path to runtime settings yaml (default: {DEFAULT_SETTINGS})",
+    )
     # --report：把检查结果导出成文件（json 给程序、markdown 给人），不传就只打印终端。
     # choices 限制取值范围：传别的值 argparse 直接报错退出（退出码 2）
     parser.add_argument(
@@ -155,8 +170,8 @@ def build_parser() -> argparse.ArgumentParser:  # 为 dqm 命令构建 argparse 
     parser.add_argument(
         "--log-level",
         choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-        default="INFO",
-        help="Logging threshold; messages below this level are filtered out (default: INFO)",
+        default=None,  # None = 未显式传，走 settings.yaml 的 log_level（默认 INFO）
+        help="Logging threshold (overrides settings.yaml; default: INFO)",
     )
     # --log-file：可选覆盖默认日志文件路径。
     # 不传时默认写到 logs/dqm_<时间戳>.log（日志始终落盘，便于事后追溯），
@@ -178,7 +193,8 @@ def build_parser() -> argparse.ArgumentParser:  # 为 dqm 命令构建 argparse 
     parser.add_argument(
         "--always-notify",
         action="store_true",
-        help="Send an alert even when all checks pass (useful to verify the webhook)",
+        default=None,  # None = 未显式传，走 settings.yaml 的 always_notify（默认 false）
+        help="Send an alert even when all checks pass (overrides settings.yaml)",
     )
     return parser
 
@@ -397,10 +413,26 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)     # 第 2 步：调对象的方法，拿回 args
     args = ...                         # 第 3 步：存起来
     """
-    # 入口处统一配置日志：门槛来自命令行参数；文件默认落到 logs/ 目录（日志始终留痕），
+    # 合并配置：优先级 = 命令行 > settings.yaml > 内置默认值。
+    # 用户没在命令行显式传的运行时参数，从这里取默认值，让命令退回只剩 2 个必填。
+    # 用 `is not None` 而不是 `or`，避免空字符串等 falsy 值被误判成「没传」。
+    settings = load_settings(args.settings)
+    log_level = args.log_level if args.log_level is not None else settings.get("log_level", "INFO")
+    report = args.report if args.report is not None else settings.get("report")
+    output = args.output if args.output is not None else settings.get("output")
+    webhook = args.webhook if args.webhook is not None else settings.get("webhook")
+    always_notify = (
+        args.always_notify
+        if args.always_notify is not None
+        else settings.get("always_notify", False)
+    )
+    log_file = args.log_file if args.log_file is not None else settings.get("log_file")
+    if log_file is None:
+        log_file = _default_log_path()  # settings 也没给，则默认落盘 logs/
+
+    # 入口处统一配置日志：门槛来自合并后的 log_level；文件默认落到 logs/ 目录（日志始终留痕），
     # 用户传 --log-file 则覆盖默认路径。之后全模块的 logger 都按此规则输出。
-    log_file = args.log_file if args.log_file is not None else _default_log_path()
-    setup_logging(level=args.log_level, log_file=log_file)
+    setup_logging(level=log_level, log_file=log_file)
     rules = load_rules(args.config)
 
     # 配置 schema 校验：加载后立刻体检，把"配置乱写"的问题挡在最前面。
@@ -522,26 +554,26 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 1
 
     # ---- 结果导出（可选）：单表走旧函数，多表走按表分组的新函数 ----
-    if args.report:
+    if report:
         if len(per_table) == 1:
             table, results = per_table[0]
-            output = args.output or _default_report_path(table, args.report)
-            export_report(results, args.report, output, table)
+            final_output = output or _default_report_path(table, report)
+            export_report(results, report, final_output, table)
         else:
-            output = args.output or _default_report_path("multi", args.report)
-            export_report_multi(per_table, args.report, output)
-        print(f"Report written to {output}")
+            final_output = output or _default_report_path("multi", report)
+            export_report_multi(per_table, report, final_output)
+        print(f"Report written to {final_output}")
 
     # ---- 告警通知（可选）：有失败时推失败摘要，--always-notify 时全绿也推 ----
     # 告警是旁路：发送失败只记日志、不改退出码，所以放在最后，不影响检查结果。
-    if args.webhook:
+    if webhook:
         failures = _collect_failures(per_table)
         if failures:
-            send_alert(args.webhook, format_alert_message(failures))
+            send_alert(webhook, format_alert_message(failures))
             logger.info("alert pushed: %d failure(s)", len(failures))
-        elif args.always_notify:
+        elif always_notify:
             # 全绿也发一条，用来验证 webhook 链路是否真的通了
-            send_alert(args.webhook, "## ✅ 数据质量检查全部通过\n> 无异常。")
+            send_alert(webhook, "## ✅ 数据质量检查全部通过\n> 无异常。")
             logger.info("alert pushed: all checks passed")
 
     return exit_code

@@ -730,3 +730,82 @@ def test_main_webhook_failure_does_not_change_exit_code():
         code = main(["--table", "TableA", "--data", str(BAD_CSV), "--webhook", "http://x"])
 
     assert code == 1  # 坏数据仍返回 1，不因告警失败变成 2 或其他值
+
+
+# ==================== --settings 运行时设置（参数优先级：命令行 > settings > 内置默认） ====================
+
+
+def test_main_settings_report_takes_effect(tmp_path):
+    """settings.yaml 里 report: json：命令行不传 --report 也导出报告。"""
+    settings_file = tmp_path / "settings.yaml"
+    settings_file.write_text("report: json\n", encoding="utf-8")
+    out = tmp_path / "r.json"
+
+    code = main(
+        [
+            "--table",
+            "TableA",
+            "--data",
+            str(GOOD_CSV),
+            "--settings",
+            str(settings_file),
+            "--output",
+            str(out),
+        ]
+    )
+
+    assert code == 0
+    assert out.exists()  # settings 里的 report: json 生效了
+
+
+def test_main_cli_overrides_settings_report(tmp_path):
+    """命令行 --report markdown 覆盖 settings.yaml 里的 report: json。"""
+    settings_file = tmp_path / "settings.yaml"
+    settings_file.write_text("report: json\n", encoding="utf-8")
+    out = tmp_path / "r.md"
+
+    code = main(
+        [
+            "--table",
+            "TableA",
+            "--data",
+            str(GOOD_CSV),
+            "--settings",
+            str(settings_file),
+            "--report",
+            "markdown",
+            "--output",
+            str(out),
+        ]
+    )
+
+    assert code == 0
+    assert out.exists()
+    assert "| PASS |" in out.read_text(encoding="utf-8")  # 确实是 markdown 报告，而非 json
+
+
+def test_main_settings_webhook_takes_effect(tmp_path):
+    """settings.yaml 里 webhook 生效：坏数据时命令行不传 --webhook 也发告警。"""
+    settings_file = tmp_path / "settings.yaml"
+    settings_file.write_text("webhook: http://x\n", encoding="utf-8")
+
+    with patch("core.cli.send_alert") as mock_send:
+        code = main(["--table", "TableA", "--data", str(BAD_CSV), "--settings", str(settings_file)])
+
+    assert code == 1
+    mock_send.assert_called_once()
+
+
+def test_main_settings_missing_file_uses_defaults(tmp_path):
+    """--settings 指向不存在的文件：走内置默认，正常跑不报错。"""
+    code = main(
+        [
+            "--table",
+            "TableA",
+            "--data",
+            str(GOOD_CSV),
+            "--settings",
+            str(tmp_path / "nope.yaml"),
+        ]
+    )
+    assert code == 0

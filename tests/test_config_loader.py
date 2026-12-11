@@ -4,7 +4,7 @@ import inspect
 from pathlib import Path
 
 from core.checker import RULE_FUNCTIONS, TABLE_RULE_FUNCTIONS
-from core.config_loader import load_rules
+from core.config_loader import load_rules, load_settings
 
 # tests/ 的上一级就是项目根，用 __file__ 定位，不依赖运行目录
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -76,3 +76,25 @@ def _assert_params_match(rule_config: dict, func) -> None:
     assert declared <= param_names, (
         f"Params {declared - param_names} not accepted by {func.__name__}"
     )
+
+
+# ---------- load_settings（运行时设置）----------
+
+
+def test_load_settings_file_not_found_returns_empty(tmp_path):
+    """settings 文件不存在：返回空 dict（走内置默认），不报错。"""
+    assert load_settings(tmp_path / "nope.yaml") == {}
+
+
+def test_load_settings_reads_yaml(tmp_path):
+    """settings 文件存在：正确解析成 dict。"""
+    path = tmp_path / "settings.yaml"
+    path.write_text("log_level: DEBUG\nreport: json\n", encoding="utf-8")
+    assert load_settings(path) == {"log_level": "DEBUG", "report": "json"}
+
+
+def test_load_settings_non_mapping_returns_empty(tmp_path):
+    """settings 文件内容不是映射（如列表）：防御性兜底返回空 dict，而不是崩溃。"""
+    path = tmp_path / "bad.yaml"
+    path.write_text("- a\n- b\n", encoding="utf-8")
+    assert load_settings(path) == {}
