@@ -22,7 +22,7 @@ A lightweight data quality monitoring tool. Rules are declared in YAML, checked 
 
 ### 工程能力
 
-- **配置驱动**：改 `config/rules.yaml` 不用改代码
+- **配置驱动**：改 `config/rules.yaml` 不用改代码；`config/settings.yaml` 固化日志/报告/告警默认值，命令退回只剩 2 个必填
 - **配置校验**：运行前由 `validator` 检查规则名、参数、类型是否合法，错误一次性列出并以退出码 2 中止，不把坏配置带进检查
 - **多数据源**：CSV 文件，或通过 SQLAlchemy 连接数据库（SQLite / MySQL / 达梦 DM8），同一套规则两种来源
 - **多表批量**：`--table` 支持多表、`--all` 全量、`--tables-file` / `--data-file` 从清单文件读取
@@ -76,6 +76,10 @@ dqm --table TableA --data data/TableA_bad.csv --webhook "https://qyapi.weixin.qq
 
 # 11. 全绿也发一条，用于验证 webhook 链路是否真的通了
 dqm --table TableA --data data/TableA.csv --webhook "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx" --always-notify
+
+# 12. 简化：把日志/报告/告警默认值写进 config/settings.yaml，命令退回只剩 2 个必填
+dqm --table TableA --data data/TableA.csv
+# 想临时覆盖 settings 里的默认值，命令行照样传对应参数即可
 ```
 
 输出示例：
@@ -90,13 +94,51 @@ Table: TableA
 [PASS] table :: row_count  (row_count=3, min_rows=1)
 ```
 
+## 参数速查卡
+
+`dqm --help` 的完整参数一览。**必填只有 2 个位置**（选表 + 数据源），其余全是可选；可选参数写进 `config/settings.yaml` 后，平时连传都不用传。
+
+### 必填（两个位置，每个位置三选一）
+
+| 用途 | 参数 | 说明 |
+|------|------|------|
+| 选表 | `--table A B` | 指定表名，可多个 |
+| 选表 | `--all` | 查 rules.yaml 里所有表 |
+| 选表 | `--tables-file 文件` | 从文件读表名（每行一个，`#` 注释） |
+| 数据源 | `--data a.csv b.csv` | CSV 路径，和表一一对应 |
+| 数据源 | `--data-file 文件` | 从文件读 CSV 路径清单 |
+| 数据源 | `--db URL` | 数据库连接串 |
+
+### 可选（不传走 settings.yaml 默认值）
+
+| 参数 | 作用 | settings 键 | 默认 |
+|------|------|-------------|------|
+| `--report json\|markdown` | 导出报告 | `report` | 不导出 |
+| `--output 路径` | 报告输出路径 | `output` | 自动命名 |
+| `--log-level 级别` | 日志门槛 | `log_level` | INFO |
+| `--log-file 路径` | 日志文件路径 | `log_file` | 自动 logs/ |
+| `--webhook URL` | 告警地址 | `webhook` | 不告警 |
+| `--always-notify` | 全绿也发告警 | `always_notify` | false |
+
+### 一次性开关（不进 settings，每次现传）
+
+| 参数 | 作用 |
+|------|------|
+| `--dry-run` | 预检：只看范围不真跑 |
+| `--skip-missing` | 跳过无规则表（默认是报错） |
+| `--config 文件` | 指定规则文件（默认 config/rules.yaml） |
+| `--settings 文件` | 指定运行时设置（默认 config/settings.yaml） |
+
+> 优先级：**命令行 > settings.yaml > 内置默认值**。想临时改就命令行传参数，想长期固定就写进 settings.yaml。
+
 ## 项目结构
 
 ```
 data-quality-monitor/
 ├── .github/workflows/ci.yml   ← CI：push/PR 自动跑 ruff + pytest + 覆盖率 + 冒烟
 ├── config/
-│   └── rules.yaml             ← 规则配置（改配置不改代码）
+│   ├── rules.yaml             ← 规则配置（查什么：数据质量规则）
+│   └── settings.yaml          ← 运行时设置（怎么跑：日志/报告/告警默认值）
 ├── core/
 │   ├── checker.py             ← 规则引擎：检查函数 + 分派表 + run_checks 调度
 │   ├── cli.py                 ← 命令行入口，把配置/数据/检查串成一条链，决定退出码
@@ -133,12 +175,12 @@ ruff format .                                   # 代码格式化
 
 | 指标 | 含义 | 当前值 |
 |------|------|--------|
-| 语句覆盖（Stmts） | 可执行语句被测试跑到的比例 | 509 条，全部覆盖 |
-| 分支覆盖（Branch） | if/else 等分支两条路是否都走到 | 166 条，全部覆盖 |
+| 语句覆盖（Stmts） | 可执行语句被测试跑到的比例 | 530 条，全部覆盖 |
+| 分支覆盖（Branch） | if/else 等分支两条路是否都走到 | 172 条，全部覆盖 |
 | 未覆盖（Miss） | 没跑到的语句/分支 | 0 |
 | 质量门槛（fail_under） | 低于该比例命令非 0 退出、CI 变红 | 90% |
 
-当前状态：**148 个测试全部通过，core 包覆盖率 100%**（语句 509、分支 166，零遗漏），高于 90% 门槛。
+当前状态：**155 个测试全部通过，core 包覆盖率 100%**（语句 530、分支 172，零遗漏），高于 90% 门槛。
 
 > 测试报告（`report.html`、`test-results.xml`）和 `.idea/`、`.venv/` 等均已在 `.gitignore` 忽略，不提交到仓库。
 
