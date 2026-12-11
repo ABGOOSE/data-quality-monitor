@@ -127,9 +127,21 @@ Table: TableA
 | `--dry-run` | 预检：只看范围不真跑 |
 | `--skip-missing` | 跳过无规则表（默认是报错） |
 | `--config 文件` | 指定规则文件（默认 config/rules.yaml） |
-| `--settings 文件` | 指定运行时设置（默认 config/settings.yaml） |
+| `--settings 模板\|文件` | 运行时设置：支持场景名简写（report/alert/debug/full）或完整路径 |
 
 > 优先级：**命令行 > settings.yaml > 内置默认值**。想临时改就命令行传参数，想长期固定就写进 settings.yaml。
+
+### 预设模板（`--settings` 场景名简写）
+
+不同需求切换不同模板，命令依然只有 2 个必填；需要专门调整时才用命令行全参数覆盖。
+
+| 简写 | 文件 | 场景 |
+|------|------|------|
+| （默认不传） | `settings.yaml` | 日常快速检查 |
+| `--settings report` | `settings.report.yaml` | 导出 JSON 报告 |
+| `--settings alert` | `settings.alert.yaml` | 企业微信告警（先改 YOUR_KEY） |
+| `--settings debug` | `settings.debug.yaml` | 排查问题（DEBUG 日志） |
+| `--settings full` | `settings.full.yaml` | 生产监控：报告+告警 |
 
 ## 项目结构
 
@@ -138,7 +150,8 @@ data-quality-monitor/
 ├── .github/workflows/ci.yml   ← CI：push/PR 自动跑 ruff + pytest + 覆盖率 + 冒烟
 ├── config/
 │   ├── rules.yaml             ← 规则配置（查什么：数据质量规则）
-│   └── settings.yaml          ← 运行时设置（怎么跑：日志/报告/告警默认值）
+│   ├── settings.yaml          ← 运行时设置默认模板（怎么跑：日志/报告/告警）
+│   └── settings.*.yaml        ← 场景模板：report / alert / debug / full
 ├── core/
 │   ├── checker.py             ← 规则引擎：检查函数 + 分派表 + run_checks 调度
 │   ├── cli.py                 ← 命令行入口，把配置/数据/检查串成一条链，决定退出码
@@ -175,12 +188,12 @@ ruff format .                                   # 代码格式化
 
 | 指标 | 含义 | 当前值 |
 |------|------|--------|
-| 语句覆盖（Stmts） | 可执行语句被测试跑到的比例 | 530 条，全部覆盖 |
-| 分支覆盖（Branch） | if/else 等分支两条路是否都走到 | 172 条，全部覆盖 |
+| 语句覆盖（Stmts） | 可执行语句被测试跑到的比例 | 535 条，全部覆盖 |
+| 分支覆盖（Branch） | if/else 等分支两条路是否都走到 | 174 条，全部覆盖 |
 | 未覆盖（Miss） | 没跑到的语句/分支 | 0 |
 | 质量门槛（fail_under） | 低于该比例命令非 0 退出、CI 变红 | 90% |
 
-当前状态：**155 个测试全部通过，core 包覆盖率 100%**（语句 530、分支 172，零遗漏），高于 90% 门槛。
+当前状态：**159 个测试全部通过，core 包覆盖率 100%**（语句 535、分支 174，零遗漏），高于 90% 门槛。
 
 > 测试报告（`report.html`、`test-results.xml`）和 `.idea/`、`.venv/` 等均已在 `.gitignore` 忽略，不提交到仓库。
 
