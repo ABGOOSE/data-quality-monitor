@@ -143,6 +143,76 @@ Table: TableA
 | `--settings debug` | `settings.debug.yaml` | 排查问题（DEBUG 日志） |
 | `--settings full` | `settings.full.yaml` | 生产监控：报告+告警 |
 
+## 场景模板详解（新手友好）
+
+初次使用不用记 `--report`、`--webhook` 这些参数——**换场景就换模板**，`--settings 场景名` 一句话切换；想临时微调，再单独加参数覆盖。所有模板都在 `config/` 下，命名规律是 `settings.<场景名>.yaml`。
+
+### ① 日常快速检查（默认）
+
+不传 `--settings`，用默认 `settings.yaml`：只检查、不导出、不告警、日志 INFO。日常抽查数据就用它。
+
+```bash
+dqm --table TableA --data data/TableA.csv
+```
+
+### ② 出报告
+
+`--settings report`：检查完自动导出 JSON 报告，给程序或看板读。
+
+```bash
+dqm --table TableA --data data/TableA.csv --settings report
+# 自动生成 report_TableA_<时间戳>.json
+```
+
+### ③ 接告警
+
+`--settings alert`：检查有失败时自动推企业微信群机器人。用之前先打开 `config/settings.alert.yaml`，把 `YOUR_KEY` 换成你自己的机器人 key。
+
+```bash
+dqm --table TableA --data data/TableA_bad.csv --settings alert
+# 群里立刻收到失败摘要
+```
+
+### ④ 排查问题
+
+`--settings debug`：日志开到 DEBUG，每个环节的细节都打出来，定位问题用。
+
+```bash
+dqm --table TableA --data data/TableA.csv --settings debug
+```
+
+### ⑤ 生产监控
+
+`--settings full`：报告 + 告警全开，适合配 Airflow 定时跑。用之前同样要改 `settings.full.yaml` 里的 `YOUR_KEY`。
+
+```bash
+dqm --table TableA --data data/TableA.csv --settings full
+```
+
+### 想微调？模板 + 单参数覆盖
+
+优先级是 **命令行 > 模板 > 内置默认**，所以可以在模板基础上临时改个别参数：
+
+```bash
+# 用报告模板，但这次只要 markdown 格式
+dqm --table TableA --data data/TableA.csv --settings report --report markdown
+
+# 用告警模板，但这次顺便也导出报告
+dqm --table TableA --data data/TableA_bad.csv --settings alert --report json
+```
+
+### 模板文件长什么样
+
+以 `config/settings.report.yaml` 为例，就几行，照着改、照着加新模板都行：
+
+```yaml
+log_level: INFO        # 日志级别
+report: json           # 自动导出 JSON 报告
+output: null           # 报告路径（null=自动命名）
+webhook: null          # 不告警
+always_notify: false
+```
+
 ## 项目结构
 
 ```
